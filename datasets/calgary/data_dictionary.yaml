@@ -1,0 +1,322 @@
+# Data dictionary = the agent's "semantic layer" for the Calgary community dataset.
+# Sources (City of Calgary open data, extracts supplied by the project owner):
+#   community boundaries, civic census snapshot, 2016 commute modes, Community Crime & Disorder Statistics 2012-2019,
+#   real-time traffic incidents (Dec 2016 - Oct 2026). Licence: Open Government Licence - City of Calgary (check the portal's Terms of Use before redistributing).
+
+database: DuckDB (SQL dialect duckdb)
+
+units:
+  counts: "crime_count = number of reported occurrences in that community, month and category. Traffic incident = one row."
+  shares: "every *_pct column is a percentage on a 0-100 scale (not a 0-1 fraction)"
+  area: "area_km2 = square kilometres"
+  population: "residents = number of people"
+  time: "month_start is the first day of the month (DATE). Traffic timestamps: start_utc is UTC, start_local is Calgary local time (America/Edmonton)."
+
+time_rules:
+  - "Crime and disorder data cover January 2012 to December 2019 ONLY. There is no crime data for 2020 or later."
+  - "Traffic incident data cover 2016-12-06 to 2026-10-20 (local dates). 2016 (December only) and 2026 (to 20 October) are partial years; 2017-2025 are full years."
+  - "Commute-mode data are a single 2016 snapshot. The census table is a single snapshot with no year column (its resident counts equal the 2019 figures in fact_population_yearly for about 60% of communities, so it is probably a 2019 snapshot)."
+  - "Crime data and traffic incident data overlap only in 2017-2019. Year-by-year comparisons of the two must stay inside those years. The one exception is mart_community_safety, which deliberately combines 2017-2019 crime, all-year traffic incidents and a fixed 2019 census population (as in the team report); mention that mix when presenting its results and treat them as descriptive associations, not causes."
+  - "Cyclist incidents are almost absent before 2020 (15 in 2017-2019, then 50-100 a year), probably a change in how incidents are recorded rather than a real jump: do not read trends into them without saying so."
+  - "Relative expressions ('latest', 'last year', 'recent') are anchored to the end of the data for that table, not to today's date: latest crime year = 2019, latest traffic year with a full 12 months = 2025."
+  - "For traffic questions about time of day, weekday or season, ALWAYS use the local columns (hour_local, weekday_num, is_weekend, season, local_date, year, month_num). Never use start_utc for these: UTC is 6-7 hours ahead of Calgary."
+  - "'Since 2018' means year >= 2018. 'In the 2010s' means year BETWEEN 2010 AND 2019."
+
+tables:
+  dim_community:
+    description: >
+      One row per community or area (337 rows). Primary key comm_code. Includes 223 residential communities plus industrial areas,
+      major parks, numbered residual sub-areas (codes like 01B, 10A) and one military site. Boundary polygons are not stored;
+      only the centroid and the area.
+    columns:
+      comm_code: {type: VARCHAR, description: "Primary key, short community code, e.g. BLN, DNC, PAN. Join every fact table on this column"}
+      comm_name: {type: VARCHAR, description: "UPPERCASE community name, e.g. 'BELTLINE', 'DOWNTOWN COMMERCIAL CORE', 'SADDLE RIDGE'. For numbered residual sub-areas the name equals the code"}
+      community_class: {type: VARCHAR, description: "'Residential' (223), 'Industrial' (43), 'Residual Sub Area' (66), 'Major Park' (4), 'Other' (1)"}
+      sector: {type: VARCHAR, description: "City sector: CENTRE, NORTH, NORTHEAST, NORTHWEST, EAST, SOUTHEAST, SOUTH, WEST. NULL for one major park"}
+      area_km2: {type: DOUBLE, unit: km2, description: "Area of the community boundary. NULL for 24 areas that are not in the boundary file"}
+      centroid_lat: {type: DOUBLE, description: "Latitude of the community centre point"}
+      centroid_lon: {type: DOUBLE, description: "Longitude of the community centre point"}
+
+  fact_crime_monthly:
+    description: >
+      Police-reported crime and disorder counts. Grain: (comm_code, month_start, category), unique. 2012-01 to 2019-12.
+      Categories are split into group_category 'Crime' (8 categories) and 'Disorder' (2 categories).
+      Disorder is about 77% of all counts (Social Disorder alone about 72%), so ALWAYS filter group_category before summing.
+      Population is NOT in this table: use fact_population_yearly for per-capita rates.
+    columns:
+      comm_code: {type: VARCHAR, description: "FK -> dim_community.comm_code"}
+      month_start: {type: DATE, description: "First day of the month, 2012-01-01 to 2019-12-01"}
+      year: {type: INTEGER, description: "Calendar year, 2012-2019"}
+      month_num: {type: INTEGER, description: "Month of year, 1-12"}
+      group_category: {type: VARCHAR, description: "'Crime' or 'Disorder'"}
+      category: {type: VARCHAR, description: "Crime: 'Assault (Non-domestic)', 'Street Robbery', 'Commercial Robbery', 'Violence Other (Non-domestic)', 'Commercial Break & Enter', 'Residential Break & Enter', 'Theft FROM Vehicle', 'Theft OF Vehicle'. Disorder: 'Social Disorder', 'Physical Disorder'. Domestic violence, homicide and sexual assault are not in the data"}
+      crime_count: {type: INTEGER, description: "Number of occurrences (always >= 1: months with zero are absent, not stored as 0)"}
+
+  fact_population_yearly:
+    description: >
+      Resident count per community per year (1,771 rows), taken from the crime source. Grain: (comm_code, year), unique.
+      Use it as the denominator for per-capita crime rates. Missing for many industrial, park and residual areas
+      (about 22% of community-years that have crime rows).
+    columns:
+      comm_code: {type: VARCHAR, description: "FK -> dim_community.comm_code"}
+      year: {type: INTEGER, description: "Calendar year, 2012-2019"}
+      residents: {type: INTEGER, unit: people, description: "Highest resident count reported for that community in that year"}
+
+  fact_census:
+    description: >
+      One row per residential community with census data (205 rows): residents, dwellings, age mix, housing mix.
+      Single snapshot (no year column). Not available for industrial areas, parks or residual sub-areas.
+      Several tiny or unusual areas have unreliable ratios: use is_reliable = TRUE when ranking or averaging ratios.
+    columns:
+      comm_code: {type: VARCHAR, description: "FK -> dim_community.comm_code (primary key here)"}
+      residents: {type: INTEGER, unit: people, description: "Resident count in the census snapshot"}
+      dwellings: {type: INTEGER, description: "Number of dwelling units"}
+      population_rank: {type: INTEGER, description: "Rank by residents, 1 = largest. Ties share a rank"}
+      child_0_14_pct: {type: DOUBLE, unit: "%", description: "Share of residents aged 0-14. NULL for 3 communities"}
+      youth_15_24_pct: {type: DOUBLE, unit: "%", description: "Share aged 15-24"}
+      adult_25_64_pct: {type: DOUBLE, unit: "%", description: "Share aged 25-64"}
+      senior_65p_pct: {type: DOUBLE, unit: "%", description: "Share aged 65 and over"}
+      community_structure: {type: VARCHAR, description: "Development era or type: '1950s', '1960s/1970s', '1980s/1990s', '2000s', 'BUILDING OUT', 'INNER CITY', 'CENTRE CITY', 'EMPLOYMENT', 'OTHER'. NULL when unknown"}
+      growth_status: {type: VARCHAR, description: "'BUILT-OUT' (established) or 'DEVELOPING' (still growing)"}
+      persons_per_dwelling: {type: DOUBLE, description: "Average household size as reported (residents / dwellings). Distorted for UNIVERSITY OF CALGARY (263) and some tiny areas"}
+      apartment_pct: {type: DOUBLE, unit: "%", description: "Share of dwellings that are apartments"}
+      attached_pct: {type: DOUBLE, unit: "%", description: "Share of dwellings that are attached (row houses, duplexes)"}
+      single_family_pct: {type: DOUBLE, unit: "%", description: "Share of dwellings that are single-family detached"}
+      occupied_dwellings: {type: INTEGER, description: "Number of occupied dwellings. NULL for 4 areas"}
+      owner_occupied_pct: {type: DOUBLE, unit: "%", description: "Owner-occupancy rate as reported (higher = more owners, lower = more renters)"}
+      vacancy_pct: {type: DOUBLE, unit: "%", description: "Vacancy rate as reported"}
+      one_person_hh_pct: {type: DOUBLE, unit: "%", description: "Share of households with one person"}
+      large_hh_pct: {type: DOUBLE, unit: "%", description: "Share of large households (the source does not define the size threshold)"}
+      is_reliable: {type: BOOLEAN, description: "TRUE when residents >= 500, occupied_dwellings is known and persons_per_dwelling < 10 (194 of 205). Use it to exclude tiny or distorted areas from rankings and averages of ratios"}
+
+  mart_community_safety:
+    description: >
+      Ready-made analysis table, one row per census community (205 rows): everything needed for pedestrian and cyclist safety,
+      crime-versus-incident and correlation questions, with NO joins. Periods are deliberately mixed (as in the team report
+      "Pedestrian and Cyclist Safety Within Calgary Communities"): crime = Crime group summed over 2017-2019; incidents = all years
+      (2016-12 to 2026-10); population = the census snapshot. All rates are per 1,000 census residents and are stored unrounded.
+      in_analysis = TRUE marks the 181 communities the report analysed (residential, 1,000+ residents, with crime data).
+      Descriptive associations only: residents are not the same as people exposed (downtown draws commuters and visitors),
+      and small areas give extreme rates.
+    columns:
+      comm_code: {type: VARCHAR, description: "Primary key, FK -> dim_community.comm_code"}
+      comm_name: {type: VARCHAR, description: "UPPERCASE community name"}
+      community_class: {type: VARCHAR, description: "'Residential', 'Industrial' ... as in dim_community"}
+      sector: {type: VARCHAR, description: "City sector, as in dim_community"}
+      residents_2019: {type: INTEGER, unit: people, description: "Census resident count (the fixed denominator of every rate here)"}
+      crime_2017_2019: {type: INTEGER, description: "Crime events (group_category = 'Crime', Disorder excluded) summed over 2017-2019. NULL when the community has no Crime rows at all in those years (zero cannot be told from missing)"}
+      ped_incidents: {type: INTEGER, description: "Traffic incidents involving a pedestrian, all years 2016-12 to 2026-10"}
+      cyc_incidents: {type: INTEGER, description: "Traffic incidents involving a cyclist, all years 2016-12 to 2026-10"}
+      crime_per_1000: {type: DOUBLE, unit: "per 1,000 residents", description: "crime_2017_2019 * 1000 / residents_2019 (three-year total, not per year). NULL when crime_2017_2019 is NULL"}
+      ped_per_1000: {type: DOUBLE, unit: "per 1,000 residents", description: "ped_incidents * 1000 / residents_2019 (all years)"}
+      cyc_per_1000: {type: DOUBLE, unit: "per 1,000 residents", description: "cyc_incidents * 1000 / residents_2019 (all years)"}
+      active_commuting_pct: {type: DOUBLE, unit: "%", description: "2016 share of commuters who walk or cycle. NULL for communities with no commuter data"}
+      walk_pct: {type: DOUBLE, unit: "%", description: "2016 share of commuters who walk"}
+      bicycle_pct: {type: DOUBLE, unit: "%", description: "2016 share of commuters who cycle"}
+      apartment_pct: {type: DOUBLE, unit: "%", description: "Share of dwellings that are apartments (census)"}
+      centroid_lat: {type: DOUBLE, description: "Latitude of the community centre point (for the map)"}
+      centroid_lon: {type: DOUBLE, description: "Longitude of the community centre point (for the map)"}
+      has_crime_data: {type: BOOLEAN, description: "TRUE when the community has at least one Crime row in 2017-2019 (false for 8 communities)"}
+      in_analysis: {type: BOOLEAN, description: "TRUE for the 181 residential communities with residents_2019 >= 1000 AND crime data. The default set for rankings and correlations"}
+
+  fact_commute_2016:
+    description: >
+      How residents travelled to work, 2016 snapshot, one row per community (206 rows, including 3 industrial areas).
+      Counts are people; *_pct columns are percentages of commuters_total (people who have a usual place of work: respondents_total minus not_working).
+    columns:
+      comm_code: {type: VARCHAR, description: "FK -> dim_community.comm_code (primary key here)"}
+      drove_alone: {type: INTEGER, description: "Commuters who drove alone"}
+      carpool_driver: {type: INTEGER, description: "Commuters who drove in a carpool"}
+      carpool_passenger: {type: INTEGER, description: "Commuters who were carpool passengers"}
+      transit: {type: INTEGER, description: "Commuters who used public transit"}
+      walk: {type: INTEGER, description: "Commuters who walked"}
+      bicycle: {type: INTEGER, description: "Commuters who cycled"}
+      motorcycle: {type: INTEGER, description: "Commuters who used a motorcycle"}
+      work_from_home: {type: INTEGER, description: "People who worked from home"}
+      other_mode: {type: INTEGER, description: "Other modes"}
+      not_working: {type: INTEGER, description: "Respondents with no usual workplace or not working (excluded from commuters_total)"}
+      commuters_total: {type: INTEGER, description: "Denominator of the percentages: all mode counts above except not_working"}
+      respondents_total: {type: INTEGER, description: "commuters_total + not_working"}
+      bicycle_pct: {type: DOUBLE, unit: "%", description: "bicycle / commuters_total * 100. NULL for 7 communities with no commuters"}
+      walk_pct: {type: DOUBLE, unit: "%", description: "walk / commuters_total * 100"}
+      transit_pct: {type: DOUBLE, unit: "%", description: "transit / commuters_total * 100"}
+      active_commuting_pct: {type: DOUBLE, unit: "%", description: "(walk + bicycle) / commuters_total * 100"}
+      drove_alone_pct: {type: DOUBLE, unit: "%", description: "drove_alone / commuters_total * 100"}
+      carpool_pct: {type: DOUBLE, unit: "%", description: "(carpool_driver + carpool_passenger) / commuters_total * 100"}
+      work_from_home_pct: {type: DOUBLE, unit: "%", description: "work_from_home / commuters_total * 100"}
+
+  fact_traffic_incident:
+    description: >
+      City of Calgary traffic incident records (collisions, stalled vehicles, hazards...). One row per incident
+      (65,225 rows), 2016-12-06 to 2026-10-20. Grain: incident_id (unique). It does NOT hold injuries, fault or severity.
+      The 0/1 flag columns are derived from the incident text; sum them to count incidents of that kind.
+    columns:
+      incident_id: {type: VARCHAR, description: "Primary key"}
+      start_utc: {type: TIMESTAMP, description: "Start time in UTC. Do not use for time-of-day questions"}
+      start_local: {type: TIMESTAMP, description: "Start time in Calgary local time (handles daylight saving)"}
+      local_date: {type: DATE, description: "Local calendar date of the start"}
+      year: {type: INTEGER, description: "Local calendar year, 2016-2026"}
+      month_num: {type: INTEGER, description: "Local month of year, 1-12"}
+      hour_local: {type: INTEGER, description: "Local hour of day, 0-23 (rush hours are about 7-9 and 16-18)"}
+      weekday_num: {type: INTEGER, description: "Local ISO weekday: 1 = Monday ... 7 = Sunday"}
+      is_weekend: {type: INTEGER, description: "1 if Saturday or Sunday (local), else 0"}
+      season: {type: VARCHAR, description: "'Winter' (Dec-Feb), 'Spring' (Mar-May), 'Summer' (Jun-Aug), 'Fall' (Sep-Nov), by local month"}
+      location: {type: VARCHAR, description: "Free-text location, e.g. '9 Avenue and 16 Street SE', 'Northbound Deerfoot Trail approaching 17 Avenue SE'"}
+      description: {type: VARCHAR, description: "Free-text description, e.g. 'Two vehicle incident. Blocking the right lane', 'Stalled vehicle.'. Search it with ILIKE"}
+      quadrant: {type: VARCHAR, description: "'NE', 'NW', 'SE', 'SW'. NULL for about 22% of incidents (mostly highways). This is NOT the same as sector"}
+      latitude: {type: DOUBLE, description: "Incident latitude"}
+      longitude: {type: DOUBLE, description: "Incident longitude"}
+      comm_code: {type: VARCHAR, description: "FK -> dim_community.comm_code: the community the incident point falls in. Always present"}
+      vehicle_incident: {type: INTEGER, description: "1 if a vehicle is involved (94% of rows)"}
+      pedestrian_incident: {type: INTEGER, description: "1 if a pedestrian is involved"}
+      cyclist_incident: {type: INTEGER, description: "1 if a cyclist is involved"}
+      pedestrian_or_cyclist_incident: {type: INTEGER, description: "1 if a pedestrian or a cyclist is involved"}
+      emergency_response: {type: INTEGER, description: "1 if emergency services attended"}
+      ems_response: {type: INTEGER, description: "1 if EMS (ambulance) attended"}
+      lane_blocking: {type: INTEGER, description: "1 if a lane was blocked"}
+      road_closure: {type: INTEGER, description: "1 if the road was closed"}
+      traffic_disruption: {type: INTEGER, description: "1 if traffic was disrupted"}
+      ongoing_incident: {type: INTEGER, description: "1 if the incident was ongoing when captured"}
+      construction_related: {type: INTEGER, description: "1 if construction related"}
+      debris_or_road_hazard: {type: INTEGER, description: "1 if debris or a road hazard"}
+      breakdown: {type: INTEGER, description: "1 if a vehicle breakdown"}
+      power_outage: {type: INTEGER, description: "1 if a power outage (signals out)"}
+      weather_related: {type: INTEGER, description: "1 if weather related"}
+      large_gathering: {type: INTEGER, description: "1 if a large gathering or public demonstration"}
+      involves_ctrain: {type: INTEGER, description: "1 if the C-Train or another train is involved"}
+
+relationships:
+  - "mart_community_safety is derived from the other tables (one row per census community, key comm_code). For pedestrian/cyclist safety, crime-versus-incident rates and correlations query it alone, with no joins."
+  - "dim_community.comm_code is the key for every fact table: fact_crime_monthly, fact_population_yearly, fact_census, fact_commute_2016, fact_traffic_incident."
+  - "fact_crime_monthly and fact_population_yearly join on (comm_code, year). fact_population_yearly is unique on that pair, so the join does not duplicate crime rows."
+  - "To use a community NAME in a question, filter dim_community.comm_name (UPPERCASE) and join on comm_code."
+  - "Sector always comes from dim_community.sector (fact tables have no sector column)."
+  - "NEVER join two fact tables directly to each other: aggregate each one to community (or sector) level in its own CTE, then join the CTEs on comm_code. Joining facts row to row multiplies counts."
+
+metrics:
+  total_crime: "SUM(crime_count) WHERE group_category = 'Crime'. 'Crime' alone never includes Disorder."
+  total_disorder: "SUM(crime_count) WHERE group_category = 'Disorder' (Social Disorder + Physical Disorder)."
+  violent_crime: "SUM(crime_count) WHERE category IN ('Assault (Non-domestic)', 'Street Robbery', 'Commercial Robbery', 'Violence Other (Non-domestic)'). This grouping is this project's convention."
+  property_crime: "SUM(crime_count) WHERE category IN ('Commercial Break & Enter', 'Residential Break & Enter', 'Theft FROM Vehicle', 'Theft OF Vehicle'). This grouping is this project's convention."
+  crime_per_1000_residents: "SUM(crime_count) * 1000.0 / residents, per community and year, with residents from fact_population_yearly joined on (comm_code, year). For a sector, the whole city or any group of communities: SUM(crime) * 1000.0 / SUM(residents) over the same community-years. Start from fact_population_yearly and LEFT JOIN a per-community crime CTE with COALESCE(crimes, 0), because a community with no crime rows still has residents; crimes in community-years without a residents value are left out of the numerator too."
+  traffic_incidents: "COUNT(*) of fact_traffic_incident. 'Incidents involving X' = SUM of the flag column or COUNT(*) WHERE flag = 1."
+  persons_per_dwelling_overall: "SUM(residents) * 1.0 / SUM(dwellings) over a group of communities (do not average the per-community column unless asked for an average of communities)."
+  mode_share_overall: "For a group of communities: SUM(mode count) * 100.0 / SUM(commuters_total). Do not average the *_pct columns across communities unless asked for an average of communities."
+  pedestrian_incident_rate: "mart_community_safety.ped_per_1000 (pedestrian incidents, all years, per 1,000 census residents). Cyclist: cyc_per_1000. Crime: crime_per_1000 (2017-2019 total)."
+  analysis_set: "mart_community_safety WHERE in_analysis (181 communities). 'Including small communities', 'all communities' or 'outliers' means no in_analysis filter (205 rows)."
+  correlation: "CORR(x, y) on the UNROUNDED columns of mart_community_safety (round only the result, to 2 decimals). Skip rows where either column is NULL (CORR does this)."
+  walk_vs_cycle: "Residential communities with commute data (196): compare fact_commute_2016.walk_pct with bicycle_pct; 'more walkers' = walk_pct > bicycle_pct, 'more cyclists' = bicycle_pct > walk_pct, tie = equal."
+  disorder_share: "SUM(crime_count) WHERE group_category = 'Disorder' divided by SUM(crime_count) over all rows, times 100."
+  population_density: "residents / area_km2, joining fact_census (or fact_population_yearly) to dim_community; skip rows where area_km2 IS NULL."
+
+rules:
+  - "Write DuckDB SQL. Only SELECT. Use only the tables and columns listed above."
+  - "Names are UPPERCASE in dim_community.comm_name: write comm_name = 'BELTLINE' (exact match), or UPPER(comm_name) LIKE '%LAKE%' for partial matches. Never guess a comm_code from a name: join dim_community."
+  - "'Crime' means group_category = 'Crime'. Include Disorder only when the question says disorder or 'crime and disorder'."
+  - "Zero counts are not stored. A community-year with residents but no matching crime rows has zero crimes: for group-level rates use fact_population_yearly as the base table and LEFT JOIN the crime totals."
+  - "When ranking communities by a per-capita rate built from fact_population_yearly, keep only community-years with residents >= 1000 so tiny areas do not dominate. On mart_community_safety use in_analysis = TRUE instead, unless the question asks to include small communities."
+  - "Pedestrian or cyclist safety, crime rate versus incident rate, correlations and active-commuting comparisons: use mart_community_safety (default filter in_analysis = TRUE). Do not rebuild these rates from the fact tables."
+  - "Rates in mart_community_safety are unrounded: ROUND(..., 2) the output columns, never the inputs of CORR."
+  - "For ranking or averaging census ratios (shares, persons per dwelling, owner-occupied), add fact_census.is_reliable. Plain counts such as residents do not need it."
+  - "Community-level lists and rankings: put the metric columns first and add centroid_lat and centroid_lon (from dim_community, or directly from mart_community_safety) as the last two columns, so the app can draw a map. Do not add them to time series, sector totals or single-number answers."
+  - "Traffic time questions use local columns: weekday rush hour = is_weekend = 0 AND hour_local IN (7, 8, 16, 17) unless the question gives other hours. Quote hour ranges as the start hour: '4pm to 6pm' = hour_local IN (16, 17)."
+  - "Include only full years (2017-2025) for traffic trends or month/season comparisons unless the question names a specific year or period."
+  - "Ties: ORDER BY the metric DESC, then comm_name, so results are stable. Give a LIMIT when the question says top N."
+  - "Round ratios, shares and per-capita values to 2 decimals. Keep counts as integers."
+  - "Cannot be answered from these tables: crime after 2019, homicide, sexual assault or domestic violence, income, house prices, ethnicity or language, school or hospital data, injuries or fault in collisions, traffic volume or speed, weather measurements, anything outside Calgary (including Alberta or provincial totals). Reply exactly: CANNOT_ANSWER: <short reason>"
+
+examples:
+  - question: "How many crimes were reported in Calgary each year?"
+    sql: |
+      SELECT year, SUM(crime_count) AS crimes
+      FROM fact_crime_monthly
+      WHERE group_category = 'Crime'
+      GROUP BY year
+      ORDER BY year
+  - question: "Top 5 communities by property crime per 1,000 residents in 2017"
+    sql: |
+      SELECT d.comm_name,
+             ROUND(SUM(c.crime_count) * 1000.0 / p.residents, 2) AS property_crime_per_1000,
+             d.centroid_lat, d.centroid_lon
+      FROM fact_crime_monthly c
+      JOIN fact_population_yearly p ON p.comm_code = c.comm_code AND p.year = c.year
+      JOIN dim_community d ON d.comm_code = c.comm_code
+      WHERE c.year = 2017 AND c.group_category = 'Crime'
+        AND c.category IN ('Commercial Break & Enter', 'Residential Break & Enter', 'Theft FROM Vehicle', 'Theft OF Vehicle')
+        AND p.residents >= 1000
+      GROUP BY d.comm_name, p.residents, d.centroid_lat, d.centroid_lon
+      ORDER BY property_crime_per_1000 DESC, d.comm_name
+      LIMIT 5
+  - question: "Total crime by year in the community of Kingsland"
+    sql: |
+      SELECT c.year, SUM(c.crime_count) AS crimes
+      FROM fact_crime_monthly c
+      JOIN dim_community d ON d.comm_code = c.comm_code
+      WHERE d.comm_name = 'KINGSLAND' AND c.group_category = 'Crime'
+      GROUP BY c.year
+      ORDER BY c.year
+  - question: "How many traffic incidents happened in each month of 2023?"
+    sql: |
+      SELECT month_num, COUNT(*) AS incidents
+      FROM fact_traffic_incident
+      WHERE year = 2023
+      GROUP BY month_num
+      ORDER BY month_num
+  - question: "Which 5 reliable communities have the most single-family homes by share?"
+    sql: |
+      SELECT d.comm_name, f.single_family_pct, d.centroid_lat, d.centroid_lon
+      FROM fact_census f
+      JOIN dim_community d ON d.comm_code = f.comm_code
+      WHERE f.is_reliable
+      ORDER BY f.single_family_pct DESC, d.comm_name
+      LIMIT 5
+  - question: "What share of commuters took transit in each sector in 2016?"
+    sql: |
+      SELECT d.sector, ROUND(SUM(m.transit) * 100.0 / SUM(m.commuters_total), 2) AS transit_share_pct
+      FROM fact_commute_2016 m
+      JOIN dim_community d ON d.comm_code = m.comm_code
+      WHERE d.sector IS NOT NULL
+      GROUP BY d.sector
+      ORDER BY transit_share_pct DESC
+  - question: "In 2019, which communities had both more than 5,000 residents and more than 40 crimes per 1,000 residents, and how many traffic incidents did each have that year?"
+    sql: |
+      WITH crime AS (
+        SELECT c.comm_code, SUM(c.crime_count) AS crimes
+        FROM fact_crime_monthly c
+        WHERE c.year = 2019 AND c.group_category = 'Crime'
+        GROUP BY c.comm_code
+      ), inc AS (
+        SELECT comm_code, COUNT(*) AS incidents
+        FROM fact_traffic_incident
+        WHERE year = 2019
+        GROUP BY comm_code
+      )
+      SELECT d.comm_name, p.residents, ROUND(crime.crimes * 1000.0 / p.residents, 2) AS crimes_per_1000,
+             COALESCE(inc.incidents, 0) AS traffic_incidents, d.centroid_lat, d.centroid_lon
+      FROM crime
+      JOIN fact_population_yearly p ON p.comm_code = crime.comm_code AND p.year = 2019
+      JOIN dim_community d ON d.comm_code = crime.comm_code
+      LEFT JOIN inc ON inc.comm_code = crime.comm_code
+      WHERE p.residents > 5000 AND crime.crimes * 1000.0 / p.residents > 40
+      ORDER BY crimes_per_1000 DESC, d.comm_name
+  - question: "Top 5 communities by crime per 1,000 residents in the analysis set"
+    sql: |
+      SELECT comm_name, ROUND(crime_per_1000, 2) AS crime_per_1000, crime_2017_2019, residents_2019,
+             centroid_lat, centroid_lon
+      FROM mart_community_safety
+      WHERE in_analysis
+      ORDER BY crime_per_1000 DESC, comm_name
+      LIMIT 5
+  - question: "How many pedestrian and cyclist incidents does each sector have in the analysis set?"
+    sql: |
+      SELECT sector, SUM(ped_incidents) AS pedestrian_incidents, SUM(cyc_incidents) AS cyclist_incidents
+      FROM mart_community_safety
+      WHERE in_analysis
+      GROUP BY sector
+      ORDER BY pedestrian_incidents DESC
+  - question: "What share of residential communities with commute data have more cyclists than transit users?"
+    sql: |
+      SELECT ROUND(100.0 * SUM((m.bicycle_pct > m.transit_pct)::INT) / COUNT(*), 2) AS pct_more_cyclists_than_transit
+      FROM fact_commute_2016 m
+      JOIN dim_community d ON d.comm_code = m.comm_code
+      WHERE d.community_class = 'Residential' AND m.bicycle_pct IS NOT NULL

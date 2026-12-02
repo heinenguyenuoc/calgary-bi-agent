@@ -1,0 +1,4 @@
+# Only needed to rebuild data/calgary.duckdb from the raw CSVs (polygon centroids and areas).
+# The prebuilt database is committed, so the app itself does not need these.
+shapely>=2
+pyproj>=3

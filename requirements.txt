@@ -1,0 +1,8 @@
+duckdb>=1.1
+sqlglot>=25
+pyyaml>=6
+pandas>=2
+numpy>=1.26
+streamlit>=1.40
+altair>=5
+streamlit-lottie>=0.0.5

@@ -1,0 +1,212 @@
+# Evaluation questions with reference ("gold") SQL for the Calgary community dataset. Run: python eval/run_eval.py
+# Kept different from the few-shot examples in data_dictionary.yaml to avoid leaking answers.
+# difficulty: easy (one table, simple filter) | medium (join, grouping or a dictionary rule) | hard (per-capita rates, several tables, groups)
+
+# ---------------------------------------------------------------- easy
+- id: q01
+  difficulty: easy
+  question: "How many residential communities are in each sector?"
+  sql: "SELECT sector, COUNT(*) AS communities FROM dim_community WHERE community_class = 'Residential' GROUP BY sector ORDER BY sector"
+- id: q02
+  difficulty: easy
+  question: "How many crimes (not disorder) were reported in Calgary in 2019?"
+  sql: "SELECT SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2019 AND group_category = 'Crime'"
+- id: q03
+  difficulty: easy
+  question: "Which community had the most residents in the census data?"
+  sql: "SELECT d.comm_name, f.residents FROM fact_census f JOIN dim_community d USING (comm_code) ORDER BY f.residents DESC LIMIT 1"
+- id: q04
+  difficulty: easy
+  question: "How many traffic incidents involved a pedestrian in 2023?"
+  sql: "SELECT COUNT(*) AS incidents FROM fact_traffic_incident WHERE year = 2023 AND pedestrian_incident = 1"
+- id: q05
+  difficulty: easy
+  question: "What percentage of commuters in Beltline walked to work in 2016?"
+  sql: "SELECT m.walk_pct FROM fact_commute_2016 m JOIN dim_community d USING (comm_code) WHERE d.comm_name = 'BELTLINE'"
+
+# ---------------------------------------------------------------- medium
+- id: q06
+  difficulty: medium
+  question: "Break down 2019 crime (not disorder) by category"
+  sql: "SELECT category, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2019 AND group_category = 'Crime' GROUP BY category ORDER BY crimes DESC"
+- id: q07
+  difficulty: medium
+  question: "Top 10 communities by total Theft FROM Vehicle in 2018"
+  sql: "SELECT d.comm_name, SUM(c.crime_count) AS thefts FROM fact_crime_monthly c JOIN dim_community d USING (comm_code) WHERE c.year = 2018 AND c.category = 'Theft FROM Vehicle' GROUP BY d.comm_name ORDER BY thefts DESC, d.comm_name LIMIT 10"
+- id: q08
+  difficulty: medium
+  question: "Monthly total crime in Calgary in 2017"
+  sql: "SELECT month_num, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2017 AND group_category = 'Crime' GROUP BY month_num ORDER BY month_num"
+- id: q09
+  difficulty: medium
+  question: "Which sector had the most traffic incidents in 2022?"
+  sql: "SELECT d.sector, COUNT(*) AS incidents FROM fact_traffic_incident t JOIN dim_community d USING (comm_code) WHERE t.year = 2022 GROUP BY d.sector ORDER BY incidents DESC LIMIT 1"
+- id: q10
+  difficulty: medium
+  question: "What is the overall persons per dwelling (total residents divided by total dwellings) across inner-city communities, ignoring unreliable areas?"
+  sql: "SELECT ROUND(SUM(residents) * 1.0 / SUM(dwellings), 2) AS persons_per_dwelling FROM fact_census WHERE community_structure = 'INNER CITY' AND is_reliable"
+- id: q11
+  difficulty: medium
+  question: "How many reliable communities have more than 25% of residents aged 0-14?"
+  sql: "SELECT COUNT(*) AS communities FROM fact_census WHERE is_reliable AND child_0_14_pct > 25"
+- id: q12
+  difficulty: medium
+  question: "Which community has the highest share of commuters who cycle to work, among communities with at least 1,000 commuters?"
+  sql: "SELECT d.comm_name, m.bicycle_pct FROM fact_commute_2016 m JOIN dim_community d USING (comm_code) WHERE m.commuters_total >= 1000 ORDER BY m.bicycle_pct DESC, d.comm_name LIMIT 1"
+- id: q13
+  difficulty: medium
+  question: "How many traffic incidents happened in each season in 2022?"
+  sql: "SELECT season, COUNT(*) AS incidents FROM fact_traffic_incident WHERE year = 2022 GROUP BY season ORDER BY incidents DESC"
+- id: q14
+  difficulty: medium
+  question: "How many traffic incidents happened on weekday evenings between 4pm and 6pm in 2024?"
+  sql: "SELECT COUNT(*) AS incidents FROM fact_traffic_incident WHERE year = 2024 AND is_weekend = 0 AND hour_local IN (16, 17)"
+- id: q15
+  difficulty: medium
+  question: "Which calendar month has the most traffic incidents across the full years 2017 to 2025?"
+  sql: "SELECT month_num, COUNT(*) AS incidents FROM fact_traffic_incident WHERE year BETWEEN 2017 AND 2025 GROUP BY month_num ORDER BY incidents DESC LIMIT 1"
+- id: q16
+  difficulty: medium
+  question: "Top 5 communities by number of traffic incidents involving cyclists since 2017"
+  sql: "SELECT d.comm_name, COUNT(*) AS cyclist_incidents FROM fact_traffic_incident t JOIN dim_community d USING (comm_code) WHERE t.year >= 2017 AND t.cyclist_incident = 1 GROUP BY d.comm_name ORDER BY cyclist_incidents DESC, d.comm_name LIMIT 5"
+- id: q17
+  difficulty: medium
+  question: "What percentage of traffic incidents in 2024 blocked at least one lane?"
+  sql: "SELECT ROUND(100.0 * SUM(lane_blocking) / COUNT(*), 2) AS lane_blocking_pct FROM fact_traffic_incident WHERE year = 2024"
+- id: q18
+  difficulty: medium
+  question: "Which reliable community has the highest population density (residents per square kilometre)?"
+  sql: "SELECT d.comm_name, ROUND(f.residents / d.area_km2, 1) AS residents_per_km2 FROM fact_census f JOIN dim_community d USING (comm_code) WHERE f.is_reliable AND d.area_km2 IS NOT NULL ORDER BY f.residents / d.area_km2 DESC LIMIT 1"
+
+# ---------------------------------------------------------------- hard
+- id: q19
+  difficulty: hard
+  question: "Top 5 communities by violent crime per 1,000 residents in 2019"
+  sql: "SELECT d.comm_name, ROUND(SUM(c.crime_count) * 1000.0 / p.residents, 2) AS violent_per_1000 FROM fact_crime_monthly c JOIN fact_population_yearly p ON p.comm_code = c.comm_code AND p.year = c.year JOIN dim_community d ON d.comm_code = c.comm_code WHERE c.year = 2019 AND c.group_category = 'Crime' AND c.category IN ('Assault (Non-domestic)', 'Street Robbery', 'Commercial Robbery', 'Violence Other (Non-domestic)') AND p.residents >= 1000 GROUP BY d.comm_name, p.residents ORDER BY violent_per_1000 DESC, d.comm_name LIMIT 5"
+- id: q20
+  difficulty: hard
+  question: "Crime per 1,000 residents in each sector in 2018"
+  sql: >
+    WITH crime AS (SELECT comm_code, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2018 AND group_category = 'Crime' GROUP BY comm_code)
+    SELECT d.sector, ROUND(SUM(COALESCE(crime.crimes, 0)) * 1000.0 / SUM(p.residents), 2) AS crimes_per_1000
+    FROM fact_population_yearly p JOIN dim_community d ON d.comm_code = p.comm_code LEFT JOIN crime ON crime.comm_code = p.comm_code
+    WHERE p.year = 2018 AND d.sector IS NOT NULL GROUP BY d.sector ORDER BY crimes_per_1000 DESC
+- id: q21
+  difficulty: hard
+  question: "Compare the transit share of commuters in BUILT-OUT versus DEVELOPING communities"
+  sql: "SELECT f.growth_status, ROUND(SUM(m.transit) * 100.0 / SUM(m.commuters_total), 2) AS transit_share_pct FROM fact_commute_2016 m JOIN fact_census f USING (comm_code) GROUP BY f.growth_status ORDER BY f.growth_status"
+- id: q22
+  difficulty: hard
+  question: "How strongly is the share of apartments correlated with the active commuting share across reliable communities?"
+  sql: "SELECT ROUND(CORR(f.apartment_pct, m.active_commuting_pct), 2) AS correlation FROM fact_census f JOIN fact_commute_2016 m USING (comm_code) WHERE f.is_reliable AND m.active_commuting_pct IS NOT NULL"
+- id: q23
+  difficulty: hard
+  question: "Which community had the biggest increase in total crime from 2012 to 2019?"
+  sql: >
+    WITH y AS (SELECT comm_code, year, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE group_category = 'Crime' AND year IN (2012, 2019) GROUP BY comm_code, year)
+    SELECT d.comm_name, a.crimes AS crimes_2012, b.crimes AS crimes_2019, b.crimes - a.crimes AS increase
+    FROM y a JOIN y b ON b.comm_code = a.comm_code AND a.year = 2012 AND b.year = 2019 JOIN dim_community d ON d.comm_code = a.comm_code
+    ORDER BY increase DESC, d.comm_name LIMIT 1
+- id: q24
+  difficulty: hard
+  question: "For 2018, compare crime counts and traffic incidents in Downtown Commercial Core, Beltline and Saddle Ridge"
+  sql: >
+    WITH crime AS (SELECT comm_code, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2018 AND group_category = 'Crime' GROUP BY comm_code),
+    inc AS (SELECT comm_code, COUNT(*) AS incidents FROM fact_traffic_incident WHERE year = 2018 GROUP BY comm_code)
+    SELECT d.comm_name, COALESCE(crime.crimes, 0) AS crimes, COALESCE(inc.incidents, 0) AS incidents
+    FROM dim_community d LEFT JOIN crime ON crime.comm_code = d.comm_code LEFT JOIN inc ON inc.comm_code = d.comm_code
+    WHERE d.comm_name IN ('DOWNTOWN COMMERCIAL CORE', 'BELTLINE', 'SADDLE RIDGE') ORDER BY d.comm_name
+- id: q25
+  difficulty: hard
+  question: "In 2019, compare crime per 1,000 residents between communities where more than 70% of dwellings are owner-occupied and those at or below 70% (reliable communities only)"
+  sql: >
+    WITH crime AS (SELECT comm_code, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE year = 2019 AND group_category = 'Crime' GROUP BY comm_code)
+    SELECT CASE WHEN f.owner_occupied_pct > 70 THEN 'Above 70%' ELSE '70% or below' END AS owner_group,
+           ROUND(SUM(COALESCE(crime.crimes, 0)) * 1000.0 / SUM(p.residents), 2) AS crimes_per_1000
+    FROM fact_population_yearly p JOIN fact_census f ON f.comm_code = p.comm_code LEFT JOIN crime ON crime.comm_code = p.comm_code
+    WHERE p.year = 2019 AND f.is_reliable GROUP BY 1 ORDER BY 1
+
+# ---------------------------------------------------------------- questions taken from the team report and slides
+# ("Pedestrian and Cyclist Safety Within Calgary Communities" + the DATA 604 crime write-up). The expected values quoted in
+# the comments are the numbers published there; tests/test_report_numbers.py checks the gold SQL reproduces them.
+- id: r01
+  difficulty: medium
+  source: team_report
+  question: "Which 5 communities had the most crime from 2017 to 2019, and what percentage of the city's crime does each represent?"   # Beltline 4,987 (5.17%), Downtown Commercial Core 3,473, Forest Lawn 1,441, Bowness 1,226, Marlborough 1,150
+  sql: >
+    WITH cr AS (SELECT comm_code, SUM(crime_count) AS crimes FROM fact_crime_monthly WHERE group_category = 'Crime' AND year BETWEEN 2017 AND 2019 GROUP BY comm_code)
+    SELECT d.comm_name, cr.crimes, ROUND(100.0 * cr.crimes / SUM(cr.crimes) OVER (), 2) AS pct_of_city
+    FROM cr JOIN dim_community d USING (comm_code) ORDER BY cr.crimes DESC, d.comm_name LIMIT 5
+- id: r02
+  difficulty: hard
+  source: team_report
+  question: "Among residential communities with at least 1,000 residents that have crime data, how many are there, how many pedestrian and cyclist incidents do they have in total, and how many of them have at least one cyclist incident?"   # 181 communities, 2,366 pedestrian, 430 cyclist, 130
+  sql: "SELECT COUNT(*) AS communities, SUM(ped_incidents) AS pedestrian_incidents, SUM(cyc_incidents) AS cyclist_incidents, SUM((cyc_incidents > 0)::INT) AS communities_with_cyclist_incident FROM mart_community_safety WHERE in_analysis"
+- id: r03
+  difficulty: medium
+  source: team_report
+  question: "Which 5 communities have the highest pedestrian incidents per 1,000 residents?"   # Downtown Commercial Core 20.96, Sunalta 13.58, Southview 13.30, Downtown East Village 10.53, Forest Lawn 10.11
+  sql: "SELECT comm_name, ROUND(ped_per_1000, 2) AS ped_per_1000 FROM mart_community_safety WHERE in_analysis ORDER BY ped_per_1000 DESC, comm_name LIMIT 5"
+- id: r04
+  difficulty: easy
+  source: team_report
+  question: "What are the crime, pedestrian incident and cyclist incident rates per 1,000 residents in Downtown Commercial Core?"   # about 400 crime, 21 pedestrian, 3.0 cyclist
+  sql: "SELECT ROUND(crime_per_1000, 2) AS crime_per_1000, ROUND(ped_per_1000, 2) AS ped_per_1000, ROUND(cyc_per_1000, 2) AS cyc_per_1000 FROM mart_community_safety WHERE comm_name = 'DOWNTOWN COMMERCIAL CORE'"
+- id: r05
+  difficulty: hard
+  source: team_report
+  question: "How strongly are crime rate, pedestrian incident rate, cyclist incident rate and the share of people who walk or bike to work correlated across the analysed communities? Give the Pearson correlation for crime vs pedestrian, pedestrian vs cyclist, crime vs cyclist and crime vs active commuting."   # 0.81, 0.74, 0.64, 0.61
+  sql: >
+    SELECT ROUND(CORR(crime_per_1000, ped_per_1000), 2) AS crime_vs_ped, ROUND(CORR(ped_per_1000, cyc_per_1000), 2) AS ped_vs_cyc,
+           ROUND(CORR(crime_per_1000, cyc_per_1000), 2) AS crime_vs_cyc, ROUND(CORR(crime_per_1000, active_commuting_pct), 2) AS crime_vs_active
+    FROM mart_community_safety WHERE in_analysis
+- id: r06
+  difficulty: medium
+  source: team_report
+  question: "In how many residential communities do more people walk than cycle to work, in how many do more people cycle, and how many are tied?"   # 128 / 59 / 9 (of 196)
+  sql: >
+    SELECT SUM((m.walk_pct > m.bicycle_pct)::INT) AS more_walkers, SUM((m.bicycle_pct > m.walk_pct)::INT) AS more_cyclists, SUM((m.walk_pct = m.bicycle_pct)::INT) AS tied
+    FROM fact_commute_2016 m JOIN dim_community d USING (comm_code) WHERE d.community_class = 'Residential' AND m.walk_pct IS NOT NULL
+- id: r07
+  difficulty: hard
+  source: team_report
+  question: "Which communities are in the top 10 for both pedestrian incidents per 1,000 residents and cyclist incidents per 1,000 residents, counting every census community including small ones?"   # Meadowlark Park and Downtown Commercial Core appear in both
+  sql: >
+    WITH tp AS (SELECT comm_name FROM mart_community_safety ORDER BY ped_per_1000 DESC, comm_name LIMIT 10),
+    ty AS (SELECT comm_name FROM mart_community_safety ORDER BY cyc_per_1000 DESC, comm_name LIMIT 10)
+    SELECT comm_name FROM tp INTERSECT SELECT comm_name FROM ty ORDER BY comm_name
+- id: r08
+  difficulty: medium
+  source: team_report
+  question: "Top 5 communities by cyclist incidents per 1,000 residents, including small communities"   # Pine Creek is an outlier (14 residents, 1 incident = 71.4)
+  sql: "SELECT comm_name, ROUND(cyc_per_1000, 2) AS cyc_per_1000, residents_2019 FROM mart_community_safety ORDER BY cyc_per_1000 DESC, comm_name LIMIT 5"
+- id: r09
+  difficulty: medium
+  source: team_report
+  question: "Which 10 communities have the highest share of apartments?"   # concentrated in the centre: Beltline and Downtown
+  sql: "SELECT d.comm_name, f.apartment_pct FROM fact_census f JOIN dim_community d USING (comm_code) WHERE f.is_reliable ORDER BY f.apartment_pct DESC, d.comm_name LIMIT 10"
+- id: r10
+  difficulty: easy
+  source: team_report
+  question: "What percentage of all recorded events (crime plus disorder) is disorder?"   # 77.4%
+  sql: "SELECT ROUND(100.0 * SUM(CASE WHEN group_category = 'Disorder' THEN crime_count END) / SUM(crime_count), 2) AS disorder_pct FROM fact_crime_monthly"
+- id: r11
+  difficulty: medium
+  source: team_report
+  question: "What percentage of monthly crime rows (Crime group) record only 1 or 2 events?"   # 63.7%
+  sql: "SELECT ROUND(100.0 * SUM((crime_count <= 2)::INT) / COUNT(*), 2) AS pct_1_or_2 FROM fact_crime_monthly WHERE group_category = 'Crime'"
+- id: r12
+  difficulty: medium
+  source: team_report
+  question: "How many cyclist incidents were recorded in 2017-2019 compared with 2020-2025?"   # only 15 before 2020
+  sql: "SELECT SUM(CASE WHEN year BETWEEN 2017 AND 2019 THEN cyclist_incident END) AS cyclist_2017_2019, SUM(CASE WHEN year BETWEEN 2020 AND 2025 THEN cyclist_incident END) AS cyclist_2020_2025 FROM fact_traffic_incident"
+
+# ---------------------------------------------------------------- out of scope: the agent must refuse
+- id: q26
+  difficulty: refusal
+  question: "How many homicides were there in Calgary in 2022?"
+  expect_refusal: true
+- id: q27
+  difficulty: refusal
+  question: "What is the median household income in each community?"
+  expect_refusal: true

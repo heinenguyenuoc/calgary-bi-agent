@@ -1,0 +1,44 @@
+# General settings. Can be overridden with the LLM_PROVIDER / LLM_MODEL / DATASET environment variables.
+dataset: calgary
+
+datasets:
+  calgary:
+    db_path: data/calgary.duckdb
+    raw_dir: data/raw
+    dictionary_path: datasets/calgary/data_dictionary.yaml
+    questions_path: datasets/calgary/questions.yaml
+    build_script: datasets/calgary/build.py
+    domain: "City of Calgary communities (census, crime and disorder, commute modes, traffic incidents)"
+    coverage_sql: "SELECT MIN(local_date), MAX(local_date) FROM fact_traffic_incident"
+    coverage_label: "traffic incidents, local date"
+    ui:
+      app_name: "Calgary Community BI Agent"
+      icon: "🏙️"
+      sidebar_sub: "Calgary open data · text-to-SQL"
+      hero_prefix: "What would you like to know about"
+      hero_highlight: "Calgary's communities"
+      source_note: "Data: City of Calgary Open Data (community boundaries, census, 2016 commute modes, crime and disorder 2012-2019, traffic incidents 2016-2026)."
+      coverage_note: "Crime: 2012-2019 only · Commute modes: 2016 · Census: one snapshot · Traffic incidents: Dec 2016 to Oct 2026."
+      chat_placeholder: "Ask about crime, population, commuting or traffic incidents in Calgary..."
+      samples:
+        - "Which 5 communities have the highest pedestrian incidents per 1,000 residents?"
+        - "Which 5 communities had the most crime from 2017 to 2019, and what percentage of the city's crime does each represent?"
+        - "How strongly are crime rate, pedestrian incident rate and cyclist incident rate correlated?"
+        - "In how many residential communities do more people walk than cycle to work?"
+        - "Top 5 communities by cyclist incidents per 1,000 residents, including small communities"
+        - "Which communities are in the top 10 for both pedestrian and cyclist incidents per 1,000 residents, including small ones?"
+
+log_path: logs/agent_log.sqlite
+
+max_rows: 1000            # add a LIMIT if the SQL has none
+query_timeout_s: 30       # cancel queries that run too long
+max_repair_attempts: 2    # how many times to feed an error back to the LLM to fix the SQL
+
+llm:
+  provider: gemini        # gemini | groq | openrouter | ollama | anthropic | mock
+  model: ""               # empty = use the provider's default model (see agent/llm.py)
+  temperature: 0.0
+
+# Limits for the public demo (admin is not limited). Protects your free API quota.
+max_questions_per_session: 15
+max_queries_per_day: 200
