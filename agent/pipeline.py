@@ -38,6 +38,8 @@ class Result:
     completion_tokens: int = 0
     log_id: int | None = None
     history: list = field(default_factory=list)   # [(sql, error)] failed attempts
+    used_context: bool = False       # set by the UI: was an earlier question sent along?
+    used_filters: str = ""           # set by the UI: sidebar filters sent with the question
 
 
 def render_dictionary(d: dict, coverage: dict) -> str:
@@ -82,10 +84,22 @@ class Agent:
         self.coverage = db.data_coverage(cfg["db_path"], cfg["coverage_sql"], cfg["coverage_label"])
         self.system_prompt = SYSTEM.format(domain=cfg["domain"]) + render_dictionary(self.dictionary, self.coverage)
 
-    def ask(self, question: str, log: bool = True) -> Result:
+    def ask(self, question: str, log: bool = True, context: list | None = None, filters: str = "") -> Result:
+        """context: earlier (question, sql) pairs for follow-ups. filters: conditions picked in the sidebar."""
         t0 = time.time()
         res = Result(question=question)
-        messages = [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": question}]
+        messages = [{"role": "system", "content": self.system_prompt}]
+        for old_question, old_sql in context or []:
+            messages += [{"role": "user", "content": old_question},
+                         {"role": "assistant", "content": f"```sql\n{old_sql}\n```"}]
+        prompt = question
+        if context:
+            prompt += ("\n\n(If this is a follow-up such as 'break it down' or 'what about Beltline', keep the conditions of the "
+                       "previous query that the new question does not change. If it is a new topic, ignore the previous queries.)")
+        if filters:
+            prompt += (f"\n\nFilters selected by the user: {filters}. Apply them in the WHERE clause. They override conditions "
+                       "from earlier queries, but if the question itself names a different year, community, sector or category, follow the question.")
+        messages.append({"role": "user", "content": prompt})
         max_attempts = 1 + int(self.cfg["max_repair_attempts"])
         try:
             for attempt in range(1, max_attempts + 1):

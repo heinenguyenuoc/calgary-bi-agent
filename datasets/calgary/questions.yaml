@@ -63,8 +63,8 @@
   sql: "SELECT COUNT(*) AS incidents FROM fact_traffic_incident WHERE year = 2024 AND is_weekend = 0 AND hour_local IN (16, 17)"
 - id: q15
   difficulty: medium
-  question: "Which calendar month has the most traffic incidents across the full years 2017 to 2025?"
-  sql: "SELECT month_num, COUNT(*) AS incidents FROM fact_traffic_incident WHERE year BETWEEN 2017 AND 2025 GROUP BY month_num ORDER BY incidents DESC LIMIT 1"
+  question: "Which calendar month has the most traffic incidents across the complete years 2020 to 2024?"
+  sql: "SELECT month_num, COUNT(*) AS incidents FROM fact_traffic_incident WHERE year BETWEEN 2020 AND 2024 GROUP BY month_num ORDER BY incidents DESC LIMIT 1"
 - id: q16
   difficulty: medium
   question: "Top 5 communities by number of traffic incidents involving cyclists since 2017"

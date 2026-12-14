@@ -83,6 +83,7 @@ Push to GitHub (the repo is small), create the app with `app.py` as the entry po
 (with real values) into the app's Secrets.
 
 ## Limits worth knowing
+- The traffic extract has weeks with no records (21 Dec 2016 to 7 Feb 2017, late April 2019, mid-June to mid-September 2019, 29 May to 1 July 2025). Only 2018 and 2020-2024 are complete years.
 - `mart_community_safety` mixes periods on purpose (as the report does): 2017-2019 crime, incidents from Dec 2016 to Oct 2026, a fixed 2019 census population. Residents are not exposure (downtown draws commuters and visitors), small areas give extreme rates (Pine Creek, Belvedere, Belmont), and cyclist incidents are almost absent before 2020 (15 in 2017-2019), probably a recording change. Results are associations, not causes.
 - Crime data stops in 2019, traffic data goes to Oct 2026: the two overlap only in 2017-2019.
 - The census file has no year column; commute data is from 2016. Treat cross-dataset comparisons as indicative.

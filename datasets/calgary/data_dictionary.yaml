@@ -14,11 +14,11 @@ units:
 
 time_rules:
   - "Crime and disorder data cover January 2012 to December 2019 ONLY. There is no crime data for 2020 or later."
-  - "Traffic incident data cover 2016-12-06 to 2026-10-20 (local dates). 2016 (December only) and 2026 (to 20 October) are partial years; 2017-2025 are full years."
+  - "Traffic incident data cover 2016-12-06 to 2026-10-20 (local dates). This extract has gaps with NO records: 2016-12-21 to 2017-02-07, 2019-04-19 to 2019-04-28, 2019-06-14 to 2019-09-15 (almost entirely), and 2025-05-29 to 2025-07-01. So only 2018 and 2020-2024 are complete years; 2016, 2017, 2019, 2025 and 2026 are incomplete and their totals must not be compared as if complete."
   - "Commute-mode data are a single 2016 snapshot. The census table is a single snapshot with no year column (its resident counts equal the 2019 figures in fact_population_yearly for about 60% of communities, so it is probably a 2019 snapshot)."
   - "Crime data and traffic incident data overlap only in 2017-2019. Year-by-year comparisons of the two must stay inside those years. The one exception is mart_community_safety, which deliberately combines 2017-2019 crime, all-year traffic incidents and a fixed 2019 census population (as in the team report); mention that mix when presenting its results and treat them as descriptive associations, not causes."
   - "Cyclist incidents are almost absent before 2020 (15 in 2017-2019, then 50-100 a year), probably a change in how incidents are recorded rather than a real jump: do not read trends into them without saying so."
-  - "Relative expressions ('latest', 'last year', 'recent') are anchored to the end of the data for that table, not to today's date: latest crime year = 2019, latest traffic year with a full 12 months = 2025."
+  - "Relative expressions ('latest', 'last year', 'recent') are anchored to the end of the data for that table, not to today's date: latest crime year = 2019, latest complete traffic year = 2024."
   - "For traffic questions about time of day, weekday or season, ALWAYS use the local columns (hour_local, weekday_num, is_weekend, season, local_date, year, month_num). Never use start_utc for these: UTC is 6-7 hours ahead of Calgary."
   - "'Since 2018' means year >= 2018. 'In the 2010s' means year BETWEEN 2010 AND 2019."
 
@@ -220,7 +220,7 @@ rules:
   - "For ranking or averaging census ratios (shares, persons per dwelling, owner-occupied), add fact_census.is_reliable. Plain counts such as residents do not need it."
   - "Community-level lists and rankings: put the metric columns first and add centroid_lat and centroid_lon (from dim_community, or directly from mart_community_safety) as the last two columns, so the app can draw a map. Do not add them to time series, sector totals or single-number answers."
   - "Traffic time questions use local columns: weekday rush hour = is_weekend = 0 AND hour_local IN (7, 8, 16, 17) unless the question gives other hours. Quote hour ranges as the start hour: '4pm to 6pm' = hour_local IN (16, 17)."
-  - "Include only full years (2017-2025) for traffic trends or month/season comparisons unless the question names a specific year or period."
+  - "For traffic trends or month/season comparisons use the complete years (year = 2018 OR year BETWEEN 2020 AND 2024) unless the question names a specific year or period."
   - "Ties: ORDER BY the metric DESC, then comm_name, so results are stable. Give a LIMIT when the question says top N."
   - "Round ratios, shares and per-capita values to 2 decimals. Keep counts as integers."
   - "Cannot be answered from these tables: crime after 2019, homicide, sexual assault or domestic violence, income, house prices, ethnicity or language, school or hospital data, injuries or fault in collisions, traffic volume or speed, weather measurements, anything outside Calgary (including Alberta or provincial totals). Reply exactly: CANNOT_ANSWER: <short reason>"
